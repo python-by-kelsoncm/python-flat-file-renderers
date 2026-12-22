@@ -79,14 +79,16 @@ class FlatDelimitedRenderer(BaseRenderer):
             return self.write_zipfile([ZipFileEntry(zipfilealias=self.default_filename, osfilepath=csvfile_path)])
 
     def __write_dsv(self, context: dict[str, any], csvfile: NamedTemporaryFile):
-        rows, cols = FlatDictListHelper.flatten_dataset(context)
-        writer = DictWriter(csvfile, fieldnames=cols, delimiter=self.delimiter)
+        # Row by row: the flat rows are never kept in memory (see FlatDictListHelper.stream_dataset).
+        rows, cols = FlatDictListHelper.stream_dataset(context)
+        writer = DictWriter(csvfile, fieldnames=cols, delimiter=self.delimiter, extrasaction="ignore")
         writer.writeheader()
         line_num = 1
         for row in rows:
             if line_num % 500 == 1 and line_num > 1:
                 logger.info("Progress: %d rows written to %s", line_num - 1, self.default_filename)
-            writer.writerow({col: replace_crlf(row.get(col) or "") for col in cols})
+            # Only None becomes an empty cell: 0, 0.0 and False are values.
+            writer.writerow({col: "" if row.get(col) is None else replace_crlf(row.get(col)) for col in cols})
             line_num += 1
 
 

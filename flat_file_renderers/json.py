@@ -58,7 +58,9 @@ class JsonRenderer(BaseRenderer):
 
         def dump_json_file(data) -> Path:
             with NamedTemporaryFile(delete=False, mode="w", encoding="utf-8", newline="\n", suffix=".jsonl") as tmp:
-                if isinstance(data, list) or (hasattr(data, "model") and hasattr(data, "__iter__")):
+                # Any iterable but a dict/str/bytes (list, generator, cursor, QuerySet): one line per record,
+                # read one at a time.
+                if not isinstance(data, (dict, str, bytes)) and hasattr(data, "__iter__"):
                     for item in data:
                         dump_line(tmp, _serialize_item(item))
                 elif isinstance(data, dict):

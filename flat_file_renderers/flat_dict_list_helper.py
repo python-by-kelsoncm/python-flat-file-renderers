@@ -1,3 +1,5 @@
+from collections.abc import Iterator
+from itertools import chain
 from typing import Any
 
 
@@ -177,6 +179,72 @@ class FlatDictListHelper:
             normalize_key("person__contacts__1__phone") -> "person.contacts.1.phone"
         """
         return key.replace("__", ".")
+
+    @staticmethod
+    def flatten_row(row: Any) -> dict:
+        """
+        Flattens a single row (dict or record object) into a flat dict with normalized keys.
+
+        Args:
+            row: Data row, a dict or a record/model object.
+
+        Returns:
+            dict: Flat dict, as produced for each row by :meth:`flatten_dataset`.
+        """
+        flat = FlatDictListHelper.deep_flatten(_as_plain_dict(row))
+        return {FlatDictListHelper.normalize_key(k): v for k, v in flat.items()}
+
+    @staticmethod
+    def stream_dataset(context: dict[str, Any]) -> tuple[Iterator[dict], list[str]]:
+        """
+        Returns the columns and a lazy iterator of flat rows, without keeping a flat copy of the
+        dataset in memory. Renderers that write row by row (CSV/TSV, XLSX) use it instead of
+        :meth:`flatten_dataset`.
+
+        The columns are chosen as follows:
+
+        - a dict with a non-empty ``cols`` key: the declared columns, in the declared order;
+        - a list or tuple: the sorted union of the keys of all rows (two passes over the rows,
+          the same columns :meth:`flatten_dataset` returns);
+        - any other iterable (generator, database cursor, QuerySet): the sorted keys of the first
+          row, read once. Keys that only appear in later rows are left out.
+
+        Args:
+            context (dict): Context containing the 'dataset' key.
+
+        Returns:
+            tuple[Iterator[dict], list[str]]: Iterator of flat rows and list of column names.
+
+        Raises:
+            ValueError: If the context has no 'dataset' key, or its type isn't supported.
+        """
+        if "dataset" not in context:
+            raise ValueError("context must contain a 'dataset' key")
+        dataset = context.get("dataset")
+        cols: list[str] = []
+        rows: Any = dataset
+        if isinstance(dataset, dict):
+            rows = dataset.get("rows", [])
+            cols = [FlatDictListHelper.normalize_key(str(col)) for col in dataset.get("cols") or []]
+        if rows is None or isinstance(rows, (str, bytes)) or not hasattr(rows, "__iter__"):
+            raise ValueError("dataset must be a QuerySet-like iterable, dict, or list")
+
+        flatten = FlatDictListHelper.flatten_row
+        if cols:
+            return (flatten(row) for row in rows), cols
+        if isinstance(rows, (list, tuple)):
+            keys: set[str] = set()
+            for row in rows:
+                keys.update(flatten(row).keys())
+            return (flatten(row) for row in rows), sorted(keys)
+
+        iterator = iter(rows)
+        sentinel = object()
+        first = next(iterator, sentinel)
+        if first is sentinel:
+            return iter(()), []
+        first_flat = flatten(first)
+        return chain([first_flat], (flatten(row) for row in iterator)), sorted(first_flat)
 
     @staticmethod
     def flatten_dataset(context: dict[str, Any]) -> tuple[list[dict], list[str]]:

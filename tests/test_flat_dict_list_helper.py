@@ -147,3 +147,55 @@ class FlattenDatasetTestCase(unittest.TestCase):
         rows, cols = FlatDictListHelper.flatten_dataset(context)
         self.assertEqual(rows, [{"name": "Alice", "age": 30}])
         self.assertEqual(cols, ["age", "name"])
+
+
+class StreamDatasetTestCase(unittest.TestCase):
+    def test_declared_cols_keep_their_order_and_rows_are_lazy(self):
+        consumed = []
+
+        def rows():
+            for name in ("Alice", "Bob"):
+                consumed.append(name)
+                yield {"name": name, "contact__email": f"{name}@x"}
+
+        stream, cols = FlatDictListHelper.stream_dataset(
+            {"dataset": {"cols": ["name", "contact__email"], "rows": rows()}}
+        )
+        self.assertEqual(cols, ["name", "contact.email"])
+        self.assertEqual(consumed, [])
+        self.assertEqual(next(stream), {"name": "Alice", "contact.email": "Alice@x"})
+        self.assertEqual(consumed, ["Alice"])
+
+    def test_list_uses_the_union_of_all_keys(self):
+        stream, cols = FlatDictListHelper.stream_dataset({"dataset": [{"a": 1}, {"b": {"c": 2}}]})
+        self.assertEqual(cols, ["a", "b.c"])
+        self.assertEqual(list(stream), [{"a": 1}, {"b.c": 2}])
+
+    def test_list_matches_flatten_dataset(self):
+        context = {"dataset": [Record(name="Alice", contacts=[{"phone": "1"}, {"phone": "2"}]), {"name": "Bob"}]}
+        stream, cols = FlatDictListHelper.stream_dataset(context)
+        self.assertEqual((list(stream), cols), FlatDictListHelper.flatten_dataset(context))
+
+    def test_dict_with_rows_and_without_cols_behaves_like_its_rows(self):
+        stream, cols = FlatDictListHelper.stream_dataset({"dataset": {"rows": [{"b": 1, "a": 2}]}})
+        self.assertEqual(cols, ["a", "b"])
+        self.assertEqual(list(stream), [{"b": 1, "a": 2}])
+
+    def test_iterator_takes_columns_from_the_first_row(self):
+        stream, cols = FlatDictListHelper.stream_dataset({"dataset": iter([{"b": 1, "a": 2}, {"a": 3, "z": 4}])})
+        self.assertEqual(cols, ["a", "b"])
+        self.assertEqual(list(stream), [{"b": 1, "a": 2}, {"a": 3, "z": 4}])
+
+    def test_empty_iterator_has_no_columns(self):
+        stream, cols = FlatDictListHelper.stream_dataset({"dataset": iter([])})
+        self.assertEqual(cols, [])
+        self.assertEqual(list(stream), [])
+
+    def test_missing_dataset_key_raises(self):
+        with self.assertRaises(ValueError):
+            FlatDictListHelper.stream_dataset({})
+
+    def test_unsupported_dataset_types_raise(self):
+        for dataset in (None, "text", b"bytes", 42, {"rows": None}):
+            with self.subTest(dataset=dataset), self.assertRaises(ValueError):
+                FlatDictListHelper.stream_dataset({"dataset": dataset})

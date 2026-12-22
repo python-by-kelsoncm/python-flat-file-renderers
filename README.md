@@ -57,6 +57,34 @@ for Renderer in (CsvRenderer, TsvRenderer, JsonRenderer, HtmlRenderer, XlsxRende
 
 Runnable examples for every renderer live in [`sandbox/`](sandbox/).
 
+### Large datasets
+
+`CsvRenderer`, `TsvRenderer`, `JsonRenderer` and `XlsxRenderer` write row by row and never keep a
+flattened copy of the dataset in memory. Pass a generator or a database cursor instead of a list
+and memory stays flat no matter how many rows there are:
+
+```python
+def rows():
+    with connection.cursor(name="export") as cursor:  # server-side cursor
+        cursor.execute("SELECT ...")
+        for record in cursor:
+            yield dict(zip(columns, record))
+
+CsvRenderer({}).render({"dataset": rows()})
+```
+
+How the columns are chosen:
+
+1. `{"cols": [...], "rows": ...}`: the declared columns, in that order.
+2. A list or tuple: the sorted union of the keys of every row (the rows are read twice).
+3. Any other iterable (generator, cursor, QuerySet): the sorted keys of the first row. Keys that
+   only show up in later rows are left out, so declare `cols` when rows vary.
+
+`XlsxRenderer` uses openpyxl's `write_only` mode. A sheet that would pass Excel's limit of
+1,048,576 rows continues in new sheets with the same header (`Name (2)`, `Name (3)`, ...).
+
+Only `None` becomes an empty cell: `0`, `0.0` and `False` are written as values.
+
 ## Modules
 
 * `flat_file_renderers.base` - `BaseRenderer`, `ZipFileEntry`
