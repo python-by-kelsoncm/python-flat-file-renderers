@@ -181,3 +181,12 @@ class JsonRendererTestCase(unittest.TestCase):
                 self.assertEqual(zf.read(zf.namelist()[0]), b"")
         finally:
             zip_path.unlink(missing_ok=True)
+
+    def test_generator_dataset_produces_one_line_per_record(self):
+        zip_path = JsonRenderer({}).render({"dataset": ({"n": i} for i in range(3))})
+        try:
+            with ZipFile(zip_path) as zf:
+                data = read_jsonl(zf.read(zf.namelist()[0]))
+            self.assertEqual(data, [{"n": 0}, {"n": 1}, {"n": 2}])
+        finally:
+            zip_path.unlink(missing_ok=True)

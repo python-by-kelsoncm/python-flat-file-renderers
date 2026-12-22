@@ -25,6 +25,31 @@ class CsvRendererTestCase(unittest.TestCase):
         finally:
             zip_path.unlink(missing_ok=True)
 
+    def test_renders_a_generator_without_materializing_it(self):
+        def rows():
+            yield {"name": "Alice", "age": 30}
+            yield {"name": "Bob", "age": 25, "extra": "ignored"}
+
+        zip_path = CsvRenderer({}).render({"dataset": rows()})
+        try:
+            with ZipFile(zip_path) as zf:
+                content = zf.read(zf.namelist()[0]).decode("utf-8")
+            self.assertEqual(
+                list(csv.DictReader(StringIO(content))),
+                [{"age": "30", "name": "Alice"}, {"age": "25", "name": "Bob"}],
+            )
+        finally:
+            zip_path.unlink(missing_ok=True)
+
+    def test_zero_and_false_are_written_and_none_is_empty(self):
+        zip_path = CsvRenderer({}).render({"dataset": [{"a": 0, "b": False, "c": None, "d": 0.0}]})
+        try:
+            with ZipFile(zip_path) as zf:
+                content = zf.read(zf.namelist()[0]).decode("utf-8")
+            self.assertEqual(list(csv.DictReader(StringIO(content))), [{"a": "0", "b": "False", "c": "", "d": "0.0"}])
+        finally:
+            zip_path.unlink(missing_ok=True)
+
     def test_replaces_crlf_in_values(self):
         renderer = CsvRenderer({})
         context = {"dataset": [{"text": "line1\nline2"}]}

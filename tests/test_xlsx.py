@@ -56,3 +56,27 @@ class XlsxRendererTestCase(unittest.TestCase):
                 self.assertEqual([cell.value for cell in next(wb["Students"].iter_rows())], ["name"])
         finally:
             zip_path.unlink(missing_ok=True)
+
+    def test_continues_in_new_sheets_past_the_row_limit(self):
+        renderer = XlsxRenderer({})
+        renderer.max_rows_per_sheet = 2
+        rows = ({"n": i} for i in range(5))
+        zip_path = renderer.render({"dataset": {"A very long sheet name that Excel would cut": rows}})
+        try:
+            with ZipFile(zip_path) as zf:
+                wb = load_workbook(BytesIO(zf.read(zf.namelist()[0])))
+            self.assertEqual(
+                wb.sheetnames,
+                [
+                    "A very long sheet name that Exc",
+                    "A very long sheet name that (2)",
+                    "A very long sheet name that (3)",
+                ],
+            )
+            values = [[[cell.value for cell in row] for row in ws.iter_rows()] for ws in wb.worksheets]
+            self.assertEqual(values, [[["n"], ["0"], ["1"]], [["n"], ["2"], ["3"]], [["n"], ["4"]]])
+        finally:
+            zip_path.unlink(missing_ok=True)
+
+    def test_default_limit_is_excel_rows_minus_header(self):
+        self.assertEqual(XlsxRenderer.max_rows_per_sheet, 1_048_575)
